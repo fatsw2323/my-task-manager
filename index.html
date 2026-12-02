@@ -1,0 +1,342 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>My Task Manager</title>
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: Arial, sans-serif;
+      background: #f4f6f9;
+      margin: 0;
+      padding: 32px 16px;
+      color: #26364a;
+    }
+    .container {
+      width: 100%;
+      max-width: 680px;
+      margin: auto;
+      background: white;
+      padding: 28px;
+      border-radius: 14px;
+      box-shadow: 0 8px 28px rgba(38, 54, 74, 0.08);
+    }
+    h1 { margin: 0 0 8px; }
+    .intro { margin: 0 0 24px; color: #64748b; }
+    .input-area {
+      display: flex;
+      gap: 10px;
+    }
+    .input-area input {
+      flex: 1;
+      min-width: 0;
+      padding: 12px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+    }
+    button {
+      min-height: 42px;
+      padding: 10px 16px;
+      border: 0;
+      border-radius: 8px;
+      background: #2563eb;
+      color: white;
+      cursor: pointer;
+      font: inherit;
+    }
+    button:hover { filter: brightness(0.94); }
+    button:focus-visible, input:focus-visible, select:focus-visible {
+      outline: 3px solid #93c5fd;
+      outline-offset: 2px;
+    }
+    .filters {
+      display: flex;
+      gap: 8px;
+      margin: 24px 0 8px;
+      border-bottom: 1px solid #e8edf3;
+    }
+    .filter-tab {
+      min-height: 44px;
+      padding: 8px 12px;
+      color: #64748b;
+      background: transparent;
+      border-radius: 8px 8px 0 0;
+      white-space: nowrap;
+    }
+    .filter-tab[aria-pressed="true"] {
+      color: #1d4ed8;
+      background: #eff6ff;
+    }
+    .count {
+      display: inline-block;
+      min-width: 1.5em;
+      margin-left: 4px;
+      font-weight: 700;
+    }
+    ul { padding: 0; margin: 0; list-style: none; }
+    li {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 12px 4px;
+      border-bottom: 1px solid #eee;
+    }
+    li .task-text {
+      flex: 1;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    li.done .task-text {
+      text-decoration: line-through;
+      color: #999;
+    }
+    .task-check { width: 20px; height: 20px; flex: 0 0 auto; }
+    .priority {
+      min-height: 40px;
+      padding: 7px 8px;
+      border: 1px solid #dbe2ea;
+      border-radius: 8px;
+      background: white;
+      color: #334155;
+      font: inherit;
+    }
+    .task-actions { display: flex; gap: 6px; }
+    .edit, .save { background: #475569; }
+    .delete, .cancel { background: #dc4444; }
+    .edit-input {
+      flex: 1;
+      min-width: 0;
+      padding: 10px;
+      border: 1px solid #cbd5e1;
+      border-radius: 8px;
+      font: inherit;
+    }
+    .empty-state {
+      padding: 24px 8px;
+      color: #64748b;
+      text-align: center;
+    }
+    @media (max-width: 520px) {
+      body { padding: 16px 10px; }
+      .container { padding: 20px 16px; }
+      .input-area { flex-wrap: wrap; }
+      .input-area input { flex-basis: 100%; min-height: 46px; }
+      .input-area button { width: 100%; }
+      .filters { gap: 2px; }
+      .filter-tab { flex: 1; padding-inline: 5px; font-size: 0.9rem; }
+      li { flex-wrap: wrap; padding: 12px 0; }
+      li .task-text { flex-basis: calc(100% - 40px); }
+      li .priority { margin-left: 28px; }
+      .task-actions { margin-left: auto; }
+      .task-actions button { padding-inline: 11px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>My Task Manager</h1>
+    <p class="intro">오늘 해야 할 일을 관리해 보세요.</p>
+
+    <form class="input-area" id="taskForm">
+      <input id="taskInput" placeholder="할 일을 입력하세요" aria-label="새 할 일" required>
+      <button type="submit">추가</button>
+    </form>
+
+    <nav class="filters" aria-label="할 일 필터">
+      <button type="button" class="filter-tab" data-filter="all" aria-pressed="true">
+        전체 <span class="count" id="allCount">0</span>
+      </button>
+      <button type="button" class="filter-tab" data-filter="active" aria-pressed="false">
+        진행 중 <span class="count" id="activeCount">0</span>
+      </button>
+      <button type="button" class="filter-tab" data-filter="done" aria-pressed="false">
+        완료 <span class="count" id="doneCount">0</span>
+      </button>
+    </nav>
+
+    <ul id="taskList"></ul>
+  </div>
+
+  <script>
+    let tasks = JSON.parse(localStorage.getItem("tasks") || "[]");
+    let currentFilter = "all";
+    let editingTaskIndex = null;
+
+    function saveTasks() {
+      localStorage.setItem("tasks", JSON.stringify(tasks));
+    }
+
+    function updateCounts() {
+      document.getElementById("allCount").textContent = tasks.length;
+      document.getElementById("activeCount").textContent =
+        tasks.filter(task => !task.done).length;
+      document.getElementById("doneCount").textContent =
+        tasks.filter(task => task.done).length;
+    }
+
+    function renderTasks() {
+      const list = document.getElementById("taskList");
+      list.innerHTML = "";
+      updateCounts();
+
+      const visibleTasks = tasks
+        .map((task, index) => ({ task, index }))
+        .filter(({ task }) =>
+          currentFilter === "all" ||
+          (currentFilter === "active" && !task.done) ||
+          (currentFilter === "done" && task.done)
+        );
+
+      if (visibleTasks.length === 0) {
+        const empty = document.createElement("li");
+        empty.className = "empty-state";
+        empty.textContent = currentFilter === "all"
+          ? "아직 할 일이 없습니다."
+          : "해당하는 할 일이 없습니다.";
+        list.appendChild(empty);
+        return;
+      }
+
+      visibleTasks.forEach(({ task, index }) => {
+        const li = document.createElement("li");
+        if (task.done) li.classList.add("done");
+
+        const check = document.createElement("input");
+        check.type = "checkbox";
+        check.checked = task.done;
+        check.className = "task-check";
+        check.setAttribute("aria-label", `${task.text} 완료`);
+        check.onchange = () => {
+          tasks[index].done = check.checked;
+          saveTasks();
+          renderTasks();
+        };
+
+        if (editingTaskIndex === index) {
+          const editInput = document.createElement("input");
+          editInput.type = "text";
+          editInput.value = task.text;
+          editInput.className = "edit-input";
+          editInput.setAttribute("aria-label", "할 일 수정");
+
+          const save = document.createElement("button");
+          save.type = "button";
+          save.textContent = "저장";
+          save.className = "save";
+          save.onclick = () => {
+            const text = editInput.value.trim();
+            if (!text) {
+              editInput.focus();
+              return;
+            }
+            tasks[index].text = text;
+            editingTaskIndex = null;
+            saveTasks();
+            renderTasks();
+          };
+
+          const cancel = document.createElement("button");
+          cancel.type = "button";
+          cancel.textContent = "취소";
+          cancel.className = "cancel";
+          cancel.onclick = () => {
+            editingTaskIndex = null;
+            renderTasks();
+          };
+
+          editInput.onkeydown = event => {
+            if (event.key === "Enter") save.click();
+            if (event.key === "Escape") cancel.click();
+          };
+
+          const actions = document.createElement("div");
+          actions.className = "task-actions";
+          actions.append(save, cancel);
+          li.append(check, editInput, actions);
+          list.appendChild(li);
+          editInput.focus();
+          return;
+        }
+
+        const span = document.createElement("span");
+        span.className = "task-text";
+        span.textContent = task.text;
+
+        const priority = document.createElement("select");
+        priority.className = "priority";
+        priority.setAttribute("aria-label", `${task.text} 우선순위`);
+        [
+          ["high", "높음"],
+          ["normal", "보통"],
+          ["low", "낮음"]
+        ].forEach(([value, label]) => {
+          const option = document.createElement("option");
+          option.value = value;
+          option.textContent = label;
+          priority.appendChild(option);
+        });
+        priority.value = ["high", "normal", "low"].includes(task.priority)
+          ? task.priority
+          : "normal";
+        priority.onchange = () => {
+          tasks[index].priority = priority.value;
+          saveTasks();
+        };
+
+        const edit = document.createElement("button");
+        edit.type = "button";
+        edit.textContent = "수정";
+        edit.className = "edit";
+        edit.onclick = () => {
+          editingTaskIndex = index;
+          renderTasks();
+        };
+
+        const del = document.createElement("button");
+        del.type = "button";
+        del.textContent = "삭제";
+        del.className = "delete";
+        del.onclick = () => {
+          if (editingTaskIndex === index) editingTaskIndex = null;
+          tasks.splice(index, 1);
+          saveTasks();
+          renderTasks();
+        };
+
+        const actions = document.createElement("div");
+        actions.className = "task-actions";
+        actions.append(edit, del);
+        li.append(check, span, priority, actions);
+        list.appendChild(li);
+      });
+    }
+
+    document.getElementById("taskForm").addEventListener("submit", event => {
+      event.preventDefault();
+      const input = document.getElementById("taskInput");
+      const text = input.value.trim();
+      if (!text) return;
+
+      tasks.push({ text, done: false, priority: "normal" });
+      input.value = "";
+      saveTasks();
+      renderTasks();
+      input.focus();
+    });
+
+    document.querySelectorAll(".filter-tab").forEach(button => {
+      button.addEventListener("click", () => {
+        currentFilter = button.dataset.filter;
+        document.querySelectorAll(".filter-tab").forEach(tab => {
+          tab.setAttribute("aria-pressed", String(tab === button));
+        });
+        renderTasks();
+      });
+    });
+
+    renderTasks();
+  </script>
+</body>
+</html>
